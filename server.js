@@ -34,6 +34,15 @@ function text(value, label, max, optional = false) {
   return clean;
 }
 
+// Fecha y hora como las da el formulario (2027-01-15T17:00), o vacía.
+function date(value) {
+  const clean = text(value, 'la fecha', 16, true);
+  if (clean && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(clean) || Number.isNaN(Date.parse(clean)))) {
+    fail(400, 'La fecha no es válida. Elígela en el calendario.');
+  }
+  return clean;
+}
+
 function createApp({ dataDir, email, password }) {
   if (!email || !password) throw new Error('Faltan ADMIN_EMAIL y ADMIN_PASSWORD');
   const uploads = path.join(dataDir, 'uploads');
@@ -53,8 +62,8 @@ function createApp({ dataDir, email, password }) {
     run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       key, JSON.stringify(value));
 
-  const findPlayer = (id) => one('SELECT * FROM players WHERE id = ?', id) || fail(404, 'Ese jugador no existe.');
-  const findMatch = (id) => one('SELECT * FROM matches WHERE id = ?', id) || fail(404, 'Ese partido no existe.');
+  const findPlayer = (id) => one('SELECT * FROM players WHERE id = ?', Number(id) || 0) || fail(404, 'Ese jugador no existe.');
+  const findMatch = (id) => one('SELECT * FROM matches WHERE id = ?', Number(id) || 0) || fail(404, 'Ese partido no existe.');
 
   function state() {
     const teams = all('SELECT * FROM teams ORDER BY id');
@@ -138,6 +147,7 @@ function createApp({ dataDir, email, password }) {
     const sides = all('SELECT team_id, score FROM match_teams WHERE match_id = ?', id);
     if (sides.some((s) => s.score === null)) fail(400, 'Se vota cuando el partido ya tiene resultado.');
     const voter = text(body.voter, 'tu nombre', 30).toLocaleLowerCase('es');
+    if (!body.playerId) fail(400, 'Elige a quién votas.');
     const player = findPlayer(body.playerId);
     if (!sides.some((s) => s.team_id === player.team_id)) fail(400, 'Ese jugador no ha jugado este partido.');
     run('INSERT INTO votes (match_id, voter, player_id) VALUES (?, ?, ?) ' +
@@ -187,7 +197,7 @@ function createApp({ dataDir, email, password }) {
     sides.forEach(({ teamId }, i) =>
       run('UPDATE match_teams SET score = ? WHERE match_id = ? AND team_id = ?', scores[i], id, teamId));
     run('UPDATE matches SET date = ?, place = ? WHERE id = ?',
-      text(body.date, 'la fecha', 16, true), text(body.place, 'el lugar', 60, true), id);
+      date(body.date), text(body.place, 'el lugar', 60, true), id);
   });
 
   function playerFields(body) {
