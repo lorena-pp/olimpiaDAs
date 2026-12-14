@@ -12,13 +12,13 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Content-Security-Policy':
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' https://fonts.googleapis.com; " +
-    "font-src https://fonts.gstatic.com; frame-ancestors 'none'",
+    "default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 
 class HttpError extends Error {
@@ -267,7 +267,7 @@ function createApp({ dataDir, email, password }) {
     const file = path.join(root, path.basename(name));
     const type = TYPES[path.extname(file)];
     if (!type || !fs.existsSync(file)) fail(404, 'No encontrado.');
-    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': root === uploads ? 'max-age=31536000' : 'no-cache' });
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': root === PUBLIC ? 'no-cache' : 'max-age=31536000' });
     fs.createReadStream(file).pipe(res);
   }
 
@@ -290,6 +290,7 @@ function createApp({ dataDir, email, password }) {
       if (pathname === '/') return serveFile(res, PUBLIC, 'index.html');
       if (pathname === '/admin' || pathname === '/admin/') return serveFile(res, PUBLIC, 'admin.html');
       if (pathname.startsWith('/uploads/')) return serveFile(res, uploads, pathname);
+      if (pathname.startsWith('/fonts/')) return serveFile(res, path.join(PUBLIC, 'fonts'), pathname);
       return serveFile(res, PUBLIC, pathname);
     } catch (err) {
       const status = err.status || 500;
