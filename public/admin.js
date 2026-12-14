@@ -8,6 +8,23 @@ let sportFilter = 'futbol';
 let state;
 let log = [];
 
+// Formularios con cambios sin guardar, por clave. Se conservan al recargar los datos,
+// al cambiar de pestaña y si la sesión caduca y hay que volver a entrar.
+const drafts = new Map();
+function keepDrafts() {
+  for (const form of main.querySelectorAll('form[data-key][data-dirty]')) drafts.set(form.dataset.key, form);
+}
+function draft(key, form) {
+  if (drafts.has(key)) return drafts.get(key);
+  form.dataset.key = key;
+  form.addEventListener('input', () => { form.dataset.dirty = ''; });
+  return form;
+}
+window.addEventListener('beforeunload', (event) => {
+  keepDrafts();
+  if (drafts.size) event.preventDefault();
+});
+
 async function load() {
   try {
     log = await api('GET', '/api/admin/log');
@@ -20,6 +37,7 @@ async function load() {
 }
 
 function login() {
+  keepDrafts();
   main.replaceChildren(
     h('form', {
       class: 'stack login',
@@ -35,12 +53,17 @@ function login() {
 }
 
 // Envía un cambio, avisa y recarga. Si la sesión ha caducado vuelve al login.
-async function send(method, url, body, message) {
+// form: el formulario guardado, que deja de contar como cambio pendiente.
+async function send(method, url, body, message, form) {
   try {
     await api(method, url, body);
   } catch (err) {
     if (err.status === 401) login();
     throw err;
+  }
+  if (form) {
+    drafts.delete(form.dataset.key);
+    delete form.dataset.dirty;
   }
   toast(message);
   await load();
@@ -52,10 +75,10 @@ function matchForm(m) {
   const sport = sportOf(state, m.sport);
   return h('form', {
     class: 'card stack',
-    onsubmit: onSubmit((data) => send('PUT', `/api/admin/matches/${m.id}`, {
+    onsubmit: onSubmit((data, form) => send('PUT', `/api/admin/matches/${m.id}`, {
       scores: Object.fromEntries(m.teams.map((t) => [t.teamId, data.get(`team${t.teamId}`)])),
       date: data.get('date'), place: data.get('place'),
-    }, 'Partido guardado')),
+    }, 'Partido guardado', form)),
   },
   h('h3', {}, `${sport.icon} ${m.teams.length > 2 ? 'Partida de los cuatro equipos' : m.teams.map((t) => teamOf(state, t.teamId).name).join(' contra ')}`),
   h('p', { class: 'muted' }, isPlayed(m) ? 'Con resultado' : 'Pendiente'),
@@ -74,10 +97,10 @@ function goldenForm(ids) {
   const points = state.standings.find((r) => r.teamId === ids[0]).points;
   return h('form', {
     class: 'card stack',
-    onsubmit: onSubmit((data) => {
+    onsubmit: onSubmit((data, form) => {
       const order = ids.map((_, i) => Number(data.get(`pos${i}`)));
       if (new Set(order).size !== order.length) throw new Error('Cada puesto tiene que ser un equipo distinto.');
-      return send('PUT', '/api/admin/golden', { order }, 'Punto de oro guardado');
+      return send('PUT', '/api/admin/golden', { order }, 'Punto de oro guardado', form);
     }),
   },
   h('h3', {}, `✨ Punto de oro: empate a ${points} puntos`),
@@ -90,13 +113,13 @@ function goldenForm(ids) {
 
 function viewResults() {
   return [
-    state.ties.map(goldenForm),
+    state.ties.map((ids) => draft(`golden-${ids.join('-')}`, goldenForm(ids))),
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Deporte' }, state.sports.map((s) =>
       h('button', {
         type: 'button', class: 'chip', 'aria-pressed': String(sportFilter === s.id),
         onclick: () => { sportFilter = s.id; render(); },
       }, `${s.icon} ${s.name}`))),
-    h('div', { class: 'forms' }, state.matches.filter((m) => m.sport === sportFilter).map(matchForm)),
+    h('div', { class: 'forms' }, state.matches.filter((m) => m.sport === sportFilter).map((m) => draft(`match-${m.id}`, matchForm(m)))),
   ];
 }
 
@@ -104,15 +127,15 @@ function viewResults() {
 function playerForm(p) {
   return h('form', {
     class: 'card stack',
-    onsubmit: onSubmit(async (data) => {
+    onsubmit: onSubmit(async (data, form) => {
       const file = data.get('photo');
       const body = {
         name: data.get('name'), alias: data.get('alias') || '', teamId: data.get('teamId'),
         removePhoto: data.has('removePhoto'),
         image: file?.size ? await shrink(file, 600) : null,
       };
-      if (p.id) await send('PUT', `/api/admin/players/${p.id}`, body, 'Jugador guardado');
-      else await send('POST', '/api/admin/players', body, 'Jugador añadido');
+      if (p.id) await send('PUT', `/api/admin/players/${p.id}`, body, 'Jugador guardado', form);
+      else await send('POST', '/api/admin/players', body, 'Jugador añadido', form);
     }),
   },
   p.id ? h('div', { class: 'row' }, avatar(state, p), h('h3', {}, p.name)) : h('h3', {}, 'Añadir jugador'),
@@ -128,6 +151,7 @@ function playerForm(p) {
       type: 'button', class: 'ghost danger',
       onclick: click(async () => {
         if (confirm(`¿Borrar a ${p.name}? También se borran sus votos de MVP.`)) {
+          drafts.delete(`player-${p.id}`);
           await send('DELETE', `/api/admin/players/${p.id}`, {}, 'Jugador borrado');
         }
       }),
@@ -136,10 +160,10 @@ function playerForm(p) {
 
 function viewPlayers() {
   return [
-    h('div', { class: 'forms' }, playerForm({ name: '', alias: '', teamId: 1 })),
+    h('div', { class: 'forms' }, draft('player-new', playerForm({ name: '', alias: '', teamId: 1 }))),
     state.teams.map((t) => [
       h('h2', {}, t.name),
-      h('div', { class: 'forms' }, state.players.filter((p) => p.teamId === t.id).map(playerForm)),
+      h('div', { class: 'forms' }, state.players.filter((p) => p.teamId === t.id).map((p) => draft(`player-${p.id}`, playerForm(p)))),
     ]),
   ];
 }
@@ -189,6 +213,7 @@ function viewSettings() {
 const VIEWS = { resultados: viewResults, jugadores: viewPlayers, fotos: viewPhotos, ajustes: viewSettings };
 
 function render() {
+  keepDrafts();
   main.replaceChildren(
     h('div', { class: 'row between' },
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Secciones del panel' },
@@ -196,7 +221,7 @@ function render() {
           type: 'button', class: 'chip', 'aria-pressed': String(tab === id),
           onclick: () => { tab = id; render(); },
         }, label))),
-      h('button', { type: 'button', class: 'ghost', onclick: click(async () => { await api('POST', '/api/logout'); login(); }) }, 'Cerrar sesión')),
+      h('button', { type: 'button', class: 'ghost', onclick: click(async () => { await api('POST', '/api/logout'); drafts.clear(); main.replaceChildren(); login(); }) }, 'Cerrar sesión')),
     h('h1', {}, TABS[tab]),
     ...VIEWS[tab]().flat(2).filter(Boolean));
 }

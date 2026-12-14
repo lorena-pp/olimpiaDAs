@@ -141,6 +141,9 @@ figcaption { display: grid; justify-items: start; gap: .25rem; font-size: .875re
 small { display: block; color: var(--muted); }
 h2 small { display: inline; }
 .card { padding: 1.25rem; background: var(--surface); border-radius: 16px; }
+form.card[data-dirty] { box-shadow: 0 0 0 3px var(--gold); }
+form.card[data-dirty]::before { content: 'Cambios sin guardar'; justify-self: start; padding: .1rem .6rem;
+  border-radius: 99px; background: var(--gold); font-size: .875rem; font-weight: 700; }
 .card .avatar { width: 3.5rem; height: 3.5rem; font-size: 1.4rem; }
 .scores { display: grid; grid-template-columns: repeat(2, 1fr); gap: .75rem; }
 .score { border-top: 8px solid var(--team); padding-top: .4rem; }
