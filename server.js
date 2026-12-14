@@ -43,6 +43,12 @@ function date(value) {
   return clean;
 }
 
+// Detrás de HTTPS (directo o a través del proxy del hosting) la cookie solo viaja cifrada.
+const cookie = (req, value, maxAge) => {
+  const https = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
+  return `sesion=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${https ? '; Secure' : ''}`;
+};
+
 function createApp({ dataDir, email, password }) {
   if (!email || !password) throw new Error('Faltan ADMIN_EMAIL y ADMIN_PASSWORD');
   const uploads = path.join(dataDir, 'uploads');
@@ -166,12 +172,12 @@ function createApp({ dataDir, email, password }) {
     attempts.delete(ip);
     const id = crypto.randomBytes(32).toString('hex');
     sessions.set(id, Date.now() + SESSION_MS);
-    res.setHeader('Set-Cookie', `sesion=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}`);
+    res.setHeader('Set-Cookie', cookie(req, id, SESSION_MS / 1000));
   });
 
   route('POST', /^\/api\/logout$/, ({ req, res }) => {
     sessions.delete(token(req));
-    res.setHeader('Set-Cookie', 'sesion=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+    res.setHeader('Set-Cookie', cookie(req, '', 0));
   });
 
   // Todo lo que empieza por /api/admin exige sesión (se comprueba al despachar).
